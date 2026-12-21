@@ -1,7 +1,10 @@
 import pg from 'pg';
 import { config } from './index.js';
 
-const { Pool } = pg;
+const { Pool, types } = pg;
+
+// Parse Postgres int8/bigint (OID 20) as JS Number so paise totals are integers, not strings
+types.setTypeParser(20, Number);
 
 export const pool = new Pool({ connectionString: config.databaseUrl });
 
