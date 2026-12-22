@@ -16,7 +16,7 @@ export const FINAL_STATES = new Set([
 
 const TRANSITIONS = Object.freeze({
   [ORDER_STATES.PLACED]: {
-    [ORDER_STATES.ACCEPTED]: ['admin', 'payment'],
+    [ORDER_STATES.ACCEPTED]: ['admin', 'payment', 'system'],
     [ORDER_STATES.CANCELLED]: ['customer', 'restaurant', 'admin'],
   },
   [ORDER_STATES.ACCEPTED]: {

@@ -1,3 +1,4 @@
+import { saveLocation } from '../services/location.service.js';
 import {
   acceptRiderOffer,
   listRiderOffers,
@@ -18,4 +19,10 @@ export async function acceptOffer(request, response) {
     offerId: request.params.offerId,
     actor: request.user,
   });
+}
+
+export async function updateLocation(request, response) {
+  const { lat, lng } = request.body;
+  await saveLocation(request.params.id, lat, lng);
+  response.status(200).json({ ok: true });
 }

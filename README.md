@@ -62,3 +62,23 @@ Food-delivery dispatch backend built with Node.js, Express 5 (ESM), PostgreSQL (
 - **Idempotency:** `POST /api/orders` requires `Idempotency-Key` and claims `(customer_id, key)` via `INSERT ... ON CONFLICT DO NOTHING` inside a transaction. Replays return the existing order; mismatched payloads return `422 IDEMPOTENCY_CONFLICT`.
 - **Concurrency:** `POST /api/orders/:id/status` locks the order row with `SELECT ... FOR UPDATE`, validates ownership and state transitions, writes `order_events`, and emits post-commit events via `src/utils/events.js`.
 - **Standard Error Shape:** All errors return `{"error":{"code","message","details?","request_id"}}`.
+
+## Phase 2
+
+### Environment Variables
+| Variable | Description | Default |
+|---|---|---|
+| `WEBHOOK_SECRET` | HMAC secret for verifying payment webhooks | `whsec_aiopen_r2_test` |
+| `RIDER_OFFLINE_SECONDS` | Seconds before an idle rider is marked offline | `60` |
+
+### Payment Webhook Signing
+- `POST /api/payments/webhook` authenticates via `X-Signature: t=<unix>,v1=<hex>`.
+- The signature is `HMAC-SHA256(WEBHOOK_SECRET, "<t>.<rawBody>")` checked with `crypto.timingSafeEqual` against `req.rawBody`.
+- Events are deduplicated in `payments` (`ON CONFLICT DO NOTHING`) and transition `PLACED` orders to `ACCEPTED` as `system`.
+
+### Rider Locations & Offline Detection
+- `POST /api/riders/:id/location` writes to Redis only (no Postgres write) in a single pipeline:
+  - `riders:geo` (`GEOADD` with longitude, latitude, rider ID)
+  - `riders:lastseen` (`ZADD` with millisecond timestamp)
+- `src/workers/offlineSweeper.js` runs every 5 seconds and removes riders whose `riders:lastseen` timestamp is older than `RIDER_OFFLINE_SECONDS` from both Redis keys.
+- `findNearestRiders(lat, lng, radiusKm, limit)` queries `GEOSEARCH ... FROMLONLAT BYRADIUS ... ASC WITHDIST` and filters to online riders.

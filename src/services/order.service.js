@@ -36,7 +36,7 @@ function hashOrderPayload(payload) {
 }
 
 function isOrderActor(order, actorId, actorRole) {
-  if (actorRole === 'admin') {
+  if (actorRole === 'admin' || actorRole === 'system') {
     return true;
   }
   if (actorRole === 'customer') {
@@ -170,6 +170,47 @@ export async function getOrder({ orderId, actorId, actorRole }) {
   return order;
 }
 
+export async function applyOrderTransition(
+  client,
+  { orderId, actorId, actorRole, toStatus, details = {} },
+) {
+  const order = await findOrderByIdForUpdate(client, orderId);
+
+  if (!order) {
+    throw new AppError({
+      statusCode: 404,
+      code: 'ORDER_NOT_FOUND',
+      message: 'Order not found',
+    });
+  }
+
+  if (!isOrderActor(order, actorId, actorRole)) {
+    throw new AppError({
+      statusCode: 403,
+      code: 'FORBIDDEN',
+      message: 'You do not have permission to modify this order',
+    });
+  }
+
+  assertTransition(order.status, toStatus, actorRole);
+
+  const updatedOrder = await updateOrderStatus(client, orderId, toStatus);
+
+  await insertOrderEvent(client, {
+    orderId,
+    actorId,
+    fromStatus: order.status,
+    toStatus,
+    details,
+  });
+
+  return {
+    order: updatedOrder,
+    fromStatus: order.status,
+    toStatus,
+  };
+}
+
 export async function changeOrderStatus({
   orderId,
   actorId,
@@ -177,43 +218,15 @@ export async function changeOrderStatus({
   toStatus,
   details = {},
 }) {
-  const transition = await withTx(async (client) => {
-    const order = await findOrderByIdForUpdate(client, orderId);
-
-    if (!order) {
-      throw new AppError({
-        statusCode: 404,
-        code: 'ORDER_NOT_FOUND',
-        message: 'Order not found',
-      });
-    }
-
-    if (!isOrderActor(order, actorId, actorRole)) {
-      throw new AppError({
-        statusCode: 403,
-        code: 'FORBIDDEN',
-        message: 'You do not have permission to modify this order',
-      });
-    }
-
-    assertTransition(order.status, toStatus, actorRole);
-
-    const updatedOrder = await updateOrderStatus(client, orderId, toStatus);
-
-    await insertOrderEvent(client, {
+  const transition = await withTx((client) =>
+    applyOrderTransition(client, {
       orderId,
       actorId,
-      fromStatus: order.status,
+      actorRole,
       toStatus,
       details,
-    });
-
-    return {
-      order: updatedOrder,
-      fromStatus: order.status,
-      toStatus,
-    };
-  });
+    }),
+  );
 
   appEvents.emit('order.status_changed', {
     order: transition.order,
