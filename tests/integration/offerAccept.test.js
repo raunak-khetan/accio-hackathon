@@ -88,10 +88,7 @@ describe('Offer accept, expiry, cancel, and sweeper integration', () => {
   beforeEach(async () => {
     await stopDispatchWorker();
     await dispatchQueue.obliterate({ force: true });
-    if (seededRiderIds.length > 0) {
-      await redis.zrem(RIDERS_GEO_KEY, ...seededRiderIds);
-      await redis.zrem(RIDERS_LASTSEEN_KEY, ...seededRiderIds);
-    }
+    await redis.del(RIDERS_GEO_KEY, RIDERS_LASTSEEN_KEY);
   });
 
   afterAll(async () => {

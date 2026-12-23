@@ -7,9 +7,12 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "migrate": "node src/config/migrate.js",
-    "test": "vitest run --no-file-parallelism"
+    "test": "vitest run --no-file-parallelism",
+    "simulate": "node scripts/simulator/index.js",
+    "support:eval": "node scripts/supportEval.js"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "bcryptjs": "^3.0.2",
     "bullmq": "^6.9.0",
     "dotenv": "^16.6.1",

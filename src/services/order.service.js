@@ -17,6 +17,7 @@ import {
 import { insertOrderEvent } from '../models/orderEvent.model.js';
 import { AppError } from '../utils/AppError.js';
 import { appEvents } from '../utils/events.js';
+import { getOrderEta } from './eta.service.js';
 import { ORDER_STATES, assertTransition } from './stateMachine.js';
 
 function hashOrderPayload(payload) {
@@ -36,7 +37,7 @@ function hashOrderPayload(payload) {
     .digest('hex');
 }
 
-function isOrderActor(order, actorId, actorRole) {
+export function isOrderActor(order, actorId, actorRole) {
   if (actorRole === 'admin' || actorRole === 'system') {
     return true;
   }
@@ -168,7 +169,13 @@ export async function getOrder({ orderId, actorId, actorRole }) {
     });
   }
 
-  return order;
+  const eta = await getOrderEta(orderId);
+
+  return {
+    ...order,
+    eta_seconds: eta?.eta_seconds ?? null,
+    rider_location: eta?.rider_location ?? null,
+  };
 }
 
 export async function applyOrderTransition(

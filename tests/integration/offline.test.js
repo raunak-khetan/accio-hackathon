@@ -29,8 +29,7 @@ function sleep(ms) {
 
 describe('Offline detection and nearest riders integration', () => {
   beforeEach(async () => {
-    await redis.zrem(RIDERS_GEO_KEY, ...testRiders);
-    await redis.zrem(RIDERS_LASTSEEN_KEY, ...testRiders);
+    await redis.del(RIDERS_GEO_KEY, RIDERS_LASTSEEN_KEY);
   });
 
   afterAll(async () => {

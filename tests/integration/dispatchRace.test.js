@@ -96,6 +96,9 @@ describe('Phase 3 dispatch race test (100 riders, 300 orders)', () => {
       ]);
     }
     if (actorIds.length > 0) {
+      await pool.query('DELETE FROM order_events WHERE actor_id = ANY($1::uuid[])', [
+        actorIds,
+      ]);
       await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [
         actorIds,
       ]);

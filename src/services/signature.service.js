@@ -61,7 +61,9 @@ export function verifySignature(
     }
 
     const { timestamp, signatureHex } = parsed;
-    if (Math.abs(nowSeconds - timestamp) > MAX_AGE_SECONDS) return false;
+    if (timestamp > nowSeconds || nowSeconds - timestamp > MAX_AGE_SECONDS) {
+      return false;
+    }
 
     const bodyText = Buffer.isBuffer(rawBody)
       ? rawBody.toString('utf8')

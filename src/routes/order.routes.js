@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import * as orderController from '../controllers/order.controller.js';
-import { requireAuth } from '../middleware/auth.js';
+import * as trackingController from '../controllers/tracking.controller.js';
+import {
+  requireAuth,
+  requireAuthOrQueryToken,
+} from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import {
   createOrderSchema,
@@ -9,6 +13,13 @@ import {
 } from '../validators/order.validator.js';
 
 export const orderRouter = Router();
+
+orderRouter.get(
+  '/:id/track',
+  requireAuthOrQueryToken('customer', 'restaurant', 'rider', 'admin'),
+  validate(orderIdParamSchema, 'params'),
+  trackingController.track,
+);
 
 orderRouter.post(
   '/',
@@ -22,6 +33,13 @@ orderRouter.get(
   requireAuth('customer', 'restaurant', 'rider', 'admin'),
   validate(orderIdParamSchema, 'params'),
   orderController.getById,
+);
+
+orderRouter.get(
+  '/:id/track',
+  requireAuthOrQueryToken('customer', 'restaurant', 'rider', 'admin'),
+  validate(orderIdParamSchema, 'params'),
+  trackingController.track,
 );
 
 orderRouter.post(

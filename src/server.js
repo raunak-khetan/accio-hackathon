@@ -5,6 +5,11 @@ import { closeQueue } from './config/queue.js';
 import { closeRedis } from './config/redis.js';
 import { bootstrapAdmin } from './services/auth.service.js';
 import './services/dispatchQueue.service.js';
+import { close as closeTrackingHub } from './services/trackingHub.service.js';
+import {
+  start as startTrackingPublisher,
+  stop as stopTrackingPublisher,
+} from './services/trackingPublisher.service.js';
 import {
   start as startDispatchWorker,
   stop as stopDispatchWorker,
@@ -19,6 +24,7 @@ import {
 } from './workers/offlineSweeper.js';
 
 await bootstrapAdmin();
+startTrackingPublisher();
 startOfflineSweeper();
 startDispatchWorker();
 startDispatchSweeper();
@@ -31,6 +37,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     stopOfflineSweeper();
     stopDispatchSweeper();
+    stopTrackingPublisher();
     server.close(async (error) => {
       if (error) {
         console.error('Failed to close HTTP server:', error);
@@ -39,6 +46,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
       await stopDispatchWorker();
       await closeQueue();
+      await closeTrackingHub();
       await pool.end();
       await closeRedis();
     });

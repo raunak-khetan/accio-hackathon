@@ -22,51 +22,63 @@ export function signToken(user) {
   );
 }
 
-export function requireAuth(...roles) {
-  return (request, _response, next) => {
-    const header = request.headers.authorization;
+export function verifyJwtToken(token) {
+  if (!token || typeof token !== 'string') {
+    throw new AppError({
+      statusCode: 401,
+      code: 'UNAUTHORIZED',
+      message: 'Missing bearer token',
+    });
+  }
 
-    if (!header || !header.startsWith('Bearer ')) {
-      next(
-        new AppError({
-          statusCode: 401,
-          code: 'UNAUTHORIZED',
-          message: 'Missing or invalid Authorization header',
-        }),
-      );
-      return;
-    }
-
-    const token = header.slice('Bearer '.length).trim();
-    if (!token) {
-      next(
-        new AppError({
-          statusCode: 401,
-          code: 'UNAUTHORIZED',
-          message: 'Missing bearer token',
-        }),
-      );
-      return;
-    }
-
-    let payload;
-    try {
-      payload = jwt.verify(token, getJwtSecret());
-    } catch {
-      next(
-        new AppError({
-          statusCode: 401,
-          code: 'INVALID_TOKEN',
-          message: 'Invalid or expired token',
-        }),
-      );
-      return;
-    }
-
-    request.user = {
+  try {
+    const payload = jwt.verify(token, getJwtSecret());
+    return {
       id: payload.sub,
       role: payload.role,
     };
+  } catch {
+    throw new AppError({
+      statusCode: 401,
+      code: 'INVALID_TOKEN',
+      message: 'Invalid or expired token',
+    });
+  }
+}
+
+function extractToken(request, allowQueryToken = false) {
+  const header = request.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    return header.slice('Bearer '.length).trim();
+  }
+
+  if (allowQueryToken && typeof request.query?.token === 'string') {
+    return request.query.token.trim();
+  }
+
+  if (!header || !header.startsWith('Bearer ')) {
+    throw new AppError({
+      statusCode: 401,
+      code: 'UNAUTHORIZED',
+      message: 'Missing or invalid Authorization header',
+    });
+  }
+
+  return '';
+}
+
+function createAuthMiddleware(allowQueryToken, roles) {
+  return (request, _response, next) => {
+    let user;
+    try {
+      const token = extractToken(request, allowQueryToken);
+      user = verifyJwtToken(token);
+    } catch (error) {
+      next(error);
+      return;
+    }
+
+    request.user = user;
 
     if (roles.length > 0 && !roles.includes(request.user.role)) {
       next(
@@ -81,4 +93,12 @@ export function requireAuth(...roles) {
 
     next();
   };
+}
+
+export function requireAuth(...roles) {
+  return createAuthMiddleware(false, roles);
+}
+
+export function requireAuthOrQueryToken(...roles) {
+  return createAuthMiddleware(true, roles);
 }

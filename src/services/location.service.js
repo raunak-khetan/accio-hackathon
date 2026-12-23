@@ -6,9 +6,15 @@ export const RIDERS_LASTSEEN_KEY = 'riders:lastseen';
 
 export async function saveLocation(riderId, lat, lng) {
   const nowMs = Date.now();
+  const payload = JSON.stringify({
+    lat,
+    lng,
+    at: new Date(nowMs).toISOString(),
+  });
   const pipeline = redis.pipeline();
   pipeline.geoadd(RIDERS_GEO_KEY, lng, lat, riderId);
   pipeline.zadd(RIDERS_LASTSEEN_KEY, nowMs, riderId);
+  pipeline.publish(`rider:${riderId}:location`, payload);
   await pipeline.exec();
 }
 

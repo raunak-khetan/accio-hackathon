@@ -6,6 +6,7 @@ import {
   createOrderSchema,
   updateOrderStatusSchema,
 } from '../validators/order.validator.js';
+import { askSupportSchema } from '../validators/support.validator.js';
 
 function zodToOpenApiSchema(schema) {
   const jsonSchema = z.toJSONSchema(schema, { target: 'openapi-3.0' });
@@ -44,6 +45,7 @@ export const openApiSpec = {
       CreateOrderRequest: zodToOpenApiSchema(createOrderSchema),
       UpdateOrderStatusRequest: zodToOpenApiSchema(updateOrderStatusSchema),
       CreateActorsRequest: zodToOpenApiSchema(createActorsSchema),
+      AskSupportRequest: zodToOpenApiSchema(askSupportSchema),
       Order: {
         type: 'object',
         required: ['id', 'status', 'total'],
@@ -213,6 +215,42 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/orders/{id}/track': {
+      get: {
+        tags: ['Orders'],
+        summary: 'Stream live order tracking updates (SSE)',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+          {
+            name: 'token',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Optional JWT token for EventSource clients',
+          },
+        ],
+        responses: {
+          200: {
+            description:
+              'Server-Sent Events stream with JSON payloads: {type, order_id, status, rider_id, rider_location, eta_seconds, at}',
+            content: {
+              'text/event-stream': {
+                schema: { type: 'string' },
+              },
+            },
+          },
+          401: errorResponseRef,
+          403: errorResponseRef,
+          404: errorResponseRef,
+        },
+      },
+    },
     '/api/orders/{id}/status': {
       post: {
         tags: ['Orders'],
@@ -311,6 +349,40 @@ export const openApiSpec = {
         ],
         responses: {
           501: errorResponseRef,
+        },
+      },
+    },
+    '/api/support/delays': {
+      get: {
+        tags: ['Support'],
+        summary: 'List active late orders and delay category counts (admin)',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: { description: 'Delay summary and late active orders' },
+          401: errorResponseRef,
+          403: errorResponseRef,
+        },
+      },
+    },
+    '/api/support/ask': {
+      post: {
+        tags: ['Support'],
+        summary: 'Ask the AI support bot about an order',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/AskSupportRequest' },
+            },
+          },
+        },
+        responses: {
+          200: { description: 'Support answer with tools_used and source' },
+          400: errorResponseRef,
+          401: errorResponseRef,
+          403: errorResponseRef,
+          429: errorResponseRef,
         },
       },
     },

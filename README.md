@@ -111,3 +111,83 @@ When an order transitions to `READY`, the post-commit event listener enqueues a 
 
 3. **How does a rider never exceed capacity under parallel dispatch?**
    `tryCreateOffer` locks the `riders` row with `SELECT ... FOR UPDATE` after locking the order, serializing all concurrent offers for that same rider. Inside that same locked transaction, it counts both live assigned orders (`READY`, `PICKED_UP`) and unexpired `PENDING` offers (`expires_at > now()`), and rejects if `load >= capacity`. Because the count and the `INSERT INTO offers` happen in the same locked transaction, parallel dispatches can never overbook a rider.
+
+## Phase 4
+
+### Live Tracking Contract (`GET /api/orders/:id/track`)
+- **Auth:** `Authorization: Bearer <token>` header or `?token=<jwt>` query parameter (for browser `EventSource`). Same visibility rules as `GET /api/orders/:id` (customer, restaurant, assigned rider, or admin).
+- **Stream format:** `text/event-stream` unnamed events (`data: <json>\n\n`), with `: ping` heartbeats every `SSE_HEARTBEAT_SECONDS` (default `15`).
+- **Five message types:**
+  1. `snapshot` (sent immediately on connect):
+     ```json
+     {"type":"snapshot","order_id":"...","status":"READY","rider_id":null,"rider_location":null,"eta_seconds":null,"at":"2026-12-23T06:00:00.000Z"}
+     ```
+  2. `status` (order status change):
+     ```json
+     {"type":"status","order_id":"...","status":"PICKED_UP","rider_id":"...","rider_location":{"lat":12.9716,"lng":77.5946},"eta_seconds":420,"at":"2026-12-23T06:01:00.000Z"}
+     ```
+  3. `rider_assigned` (rider accepted offer):
+     ```json
+     {"type":"rider_assigned","order_id":"...","status":"READY","rider_id":"...","rider_location":{"lat":12.965,"lng":77.5946},"eta_seconds":610,"at":"2026-12-23T06:02:00.000Z"}
+     ```
+  4. `location` (rider GPS ping):
+     ```json
+     {"type":"location","order_id":"...","status":"PICKED_UP","rider_id":"...","rider_location":{"lat":12.978,"lng":77.5946},"eta_seconds":210,"at":"2026-12-23T06:03:00.000Z"}
+     ```
+  5. `end` (sent when order is `DELIVERED` or `CANCELLED`, then stream closes):
+     ```json
+     {"type":"end","order_id":"...","status":"DELIVERED","rider_id":"...","rider_location":{"lat":12.9816,"lng":77.5946},"eta_seconds":0,"at":"2026-12-23T06:05:00.000Z"}
+     ```
+
+### ETA Formula
+- `eta_seconds = Math.round((km * ROAD_DISTANCE_FACTOR / AVERAGE_SPEED_KMH) * 3600)`
+- Before `PICKED_UP`: `km = distance(rider -> restaurant) + distance(restaurant -> delivery)`.
+- At `PICKED_UP`: `km = distance(rider -> delivery)`.
+- `DELIVERED` returns `0`; `CANCELLED`, unassigned, or offline/missing rider location returns `null`.
+- Env defaults: `AVERAGE_SPEED_KMH=25`, `ROAD_DISTANCE_FACTOR=1.3`.
+
+### How Location Writes Scale
+- `POST /api/riders/:id/location` writes **only to Redis** (no Postgres write) in a single pipeline: `GEOADD riders:geo`, `ZADD riders:lastseen`, and `PUBLISH rider:<riderId>:location`.
+- A single dedicated `redis.duplicate()` subscriber in `trackingHub.service.js` fans out updates in memory to all connected SSE clients on a channel and unsubscribes when the last client disconnects.
+
+### Rate Limiting
+| Scope | Limit | Key | Exempt |
+|---|---|---|---|
+| `/api/auth/*` | `RATE_LIMIT_AUTH_PER_MINUTE` (`20`/min) | Client IP | When `RATE_LIMIT_ENABLED=false` |
+| Write methods (`POST`, `PUT`, `PATCH`, `DELETE`) | `RATE_LIMIT_WRITES_PER_MINUTE` (`300`/min) | Authenticated user ID (fallback: IP) | `GET` requests, `/api/payments/webhook`, `/api/eval/*` |
+
+### Simulator
+1. Start the server with `ENABLE_EVAL=true` (`npm run dev` or `npm start`).
+2. Run `npm run simulate` (optional overrides: `BASE_URL`, `RIDERS`, `ORDERS`, `ORDER_SPREAD_SECONDS`, `SIM_SPEED_KMH`, `PING_INTERVAL_SECONDS`, `TRACK_SAMPLE`, `WEBHOOK_SECRET`).
+
+## Support Bot
+
+### Why Tool Calling Instead of RAG
+Order status, rider assignment, live ETA, and stage delays change every few seconds in Postgres and Redis. Storing live operational state in a vector database would go stale immediately; instead, Gemini calls typed tools that query live Postgres/Redis data on every question and formats its answer strictly from those tool results.
+
+### Support Tools & Ownership Rule
+- `get_order({ order_id })`: returns status, total, timestamps, and `rider_assigned`.
+- `get_order_timeline({ order_id })`: chronological `order_events` list.
+- `get_tracking({ order_id })`: live `rider_location` and `eta_seconds`.
+- `get_delay_analysis({ order_id })`: `classifyDelay` output for the order.
+- `list_my_recent_orders({})`: caller's 5 newest orders (empty list for `admin`).
+- **Ownership:** Customers can only read their own orders (`admin` can read any). Missing, malformed, or another customer's order IDs all return the exact same `{ error: "ORDER_NOT_FOUND" }` object so no order existence leaks.
+
+### Deterministic Fallback
+If Gemini is unconfigured, times out, returns an error/rate limit, answers without calling a tool, or hits the 4-call loop limit, `supportFallback.service.js` answers directly from the same tools using fixed, factual templates (`source: "fallback"`).
+
+### Delay Categories & Thresholds
+| Category | Stage | Env Threshold (default) |
+|---|---|---|
+| `PAYMENT_DELAY` | `PLACED -> ACCEPTED` | `DELAY_PAYMENT_SECONDS` (`120`s) |
+| `RESTAURANT_SLOW` | `ACCEPTED -> READY` | `DELAY_PREP_SECONDS` (`900`s) |
+| `NO_RIDER_AVAILABLE` | `READY -> rider_assigned` | `DELAY_DISPATCH_SECONDS` (`120`s) |
+| `RIDER_SLOW_TO_PICKUP` | `rider_assigned -> PICKED_UP` | `DELAY_PICKUP_SECONDS` (`600`s) |
+| `RIDER_SLOW_TO_DELIVER` | `PICKED_UP -> DELIVERED` | `DELAY_DELIVERY_SECONDS` (`1200`s) |
+
+### Environment Variables
+`LLM_PROVIDER=gemini`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_TIMEOUT_SECONDS=20`, `SUPPORT_ASKS_PER_MINUTE=20`, plus the five `DELAY_*_SECONDS` thresholds.
+
+### Running the Support Evaluation
+1. Start the server with `ENABLE_EVAL=true` and your `LLM_API_KEY` / `LLM_MODEL` in `.env`.
+2. Run `npm run support:eval`.

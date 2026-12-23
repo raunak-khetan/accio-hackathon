@@ -22,6 +22,7 @@ import {
 import { insertOrderEvent } from '../models/orderEvent.model.js';
 import { findRiderByIdForUpdate } from '../models/rider.model.js';
 import { AppError } from '../utils/AppError.js';
+import { ORDER_EVENTS, appEvents } from '../utils/events.js';
 import { canBatch } from './batching.service.js';
 import { enqueueDispatch, enqueueOfferExpiry } from './dispatchQueue.service.js';
 import { getRiderLocation } from './location.service.js';
@@ -155,6 +156,7 @@ export async function acceptOffer(riderId, offerId) {
     if (offer.status === 'ACCEPTED') {
       return {
         expired: false,
+        newlyAssigned: false,
         payload: {
           offer_id: offer.id,
           order_id: offer.order_id,
@@ -242,6 +244,7 @@ export async function acceptOffer(riderId, offerId) {
 
     return {
       expired: false,
+      newlyAssigned: true,
       payload: {
         offer_id: acceptedOffer.id,
         order_id: updatedOrder.id,
@@ -257,6 +260,13 @@ export async function acceptOffer(riderId, offerId) {
       statusCode: 409,
       code: 'OFFER_EXPIRED',
       message: 'Offer has expired',
+    });
+  }
+
+  if (outcome.newlyAssigned) {
+    appEvents.emit(ORDER_EVENTS.RIDER_ASSIGNED, {
+      orderId: outcome.payload.order_id,
+      riderId,
     });
   }
 

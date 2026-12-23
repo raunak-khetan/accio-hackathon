@@ -208,3 +208,34 @@ export async function findFirstActiveOrderWithRestaurantByRider(client, riderId)
 
   return rows[0] ?? null;
 }
+
+export async function findActiveOrders(limit = 200, db = pool) {
+  const { rows } = await db.query(
+    `SELECT id, customer_id, restaurant_id, assigned_rider_id, status,
+            total_paise, delivery_lat, delivery_lng, created_at, updated_at
+     FROM orders
+     WHERE status NOT IN ('DELIVERED', 'CANCELLED')
+     ORDER BY created_at DESC
+     LIMIT $1`,
+    [limit],
+  );
+
+  return rows.map((row) => mapOrderRow(row));
+}
+
+export async function findRecentOrdersByCustomer(
+  customerId,
+  limit = 5,
+  db = pool,
+) {
+  const { rows } = await db.query(
+    `SELECT id, status, created_at
+     FROM orders
+     WHERE customer_id = $1
+     ORDER BY created_at DESC
+     LIMIT $2`,
+    [customerId, limit],
+  );
+
+  return rows;
+}
