@@ -6,6 +6,12 @@ export const redis = new Redis(config.redisUrl, {
   maxRetriesPerRequest: 3,
 });
 
+export function createBullMqConnection() {
+  return new Redis(config.redisUrl, {
+    maxRetriesPerRequest: null,
+  });
+}
+
 export async function closeRedis() {
   if (redis.status === 'end' || redis.status === 'wait') {
     return;

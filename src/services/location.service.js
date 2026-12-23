@@ -12,6 +12,18 @@ export async function saveLocation(riderId, lat, lng) {
   await pipeline.exec();
 }
 
+export async function getRiderLocation(riderId) {
+  const [pos] = await redis.geopos(RIDERS_GEO_KEY, riderId);
+  if (!pos) {
+    return null;
+  }
+
+  return {
+    lng: Number(pos[0]),
+    lat: Number(pos[1]),
+  };
+}
+
 export async function isRiderOnline(riderId) {
   const score = await redis.zscore(RIDERS_LASTSEEN_KEY, riderId);
   if (score === null) {

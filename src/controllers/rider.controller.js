@@ -1,8 +1,6 @@
 import { saveLocation } from '../services/location.service.js';
-import {
-  acceptRiderOffer,
-  listRiderOffers,
-} from '../services/rider.service.js';
+import { acceptOffer as acceptRiderOffer } from '../services/offer.service.js';
+import { listRiderOffers } from '../services/rider.service.js';
 
 export async function getOffers(request, response) {
   const result = await listRiderOffers({
@@ -14,11 +12,11 @@ export async function getOffers(request, response) {
 }
 
 export async function acceptOffer(request, response) {
-  await acceptRiderOffer({
-    riderId: request.params.id,
-    offerId: request.params.offerId,
-    actor: request.user,
-  });
+  const result = await acceptRiderOffer(
+    request.params.id,
+    request.params.offerId,
+  );
+  response.status(200).json(result);
 }
 
 export async function updateLocation(request, response) {

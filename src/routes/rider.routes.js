@@ -15,7 +15,7 @@ function requireSameRider(request, _response, next) {
       new AppError({
         statusCode: 403,
         code: 'FORBIDDEN',
-        message: 'You can only update your own location',
+        message: 'You can only act on your own rider account',
       }),
     );
     return;
@@ -56,8 +56,9 @@ riderRouter.get(
 
 riderRouter.post(
   '/:id/offers/:offerId/accept',
-  requireAuth('rider', 'admin'),
+  requireAuth('rider'),
   validate(riderOfferParamsSchema, 'params'),
+  requireSameRider,
   riderController.acceptOffer,
 );
 

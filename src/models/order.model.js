@@ -122,3 +122,89 @@ export async function updateOrderStatus(client, orderId, nextStatus) {
 
   return mapOrderRow(rows[0]);
 }
+
+export async function findOrderWithRestaurant(orderId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT o.id, o.customer_id, o.restaurant_id, o.assigned_rider_id, o.status,
+            o.total_paise, o.delivery_lat, o.delivery_lng, o.created_at, o.updated_at,
+            r.lat AS restaurant_lat, r.lng AS restaurant_lng
+     FROM orders o
+     JOIN restaurants r ON r.user_id = o.restaurant_id
+     WHERE o.id = $1`,
+    [orderId],
+  );
+
+  if (!rows[0]) {
+    return null;
+  }
+
+  return {
+    ...mapOrderRow(rows[0]),
+    restaurant_lat: rows[0].restaurant_lat,
+    restaurant_lng: rows[0].restaurant_lng,
+  };
+}
+
+export async function countActiveOrdersByRider(client, riderId) {
+  const { rows } = await client.query(
+    `SELECT COUNT(*)::int AS count
+     FROM orders
+     WHERE assigned_rider_id = $1
+       AND status IN ('READY', 'PICKED_UP')`,
+    [riderId],
+  );
+
+  return rows[0].count;
+}
+
+export async function assignRiderToOrder(client, orderId, riderId) {
+  const { rows } = await client.query(
+    `UPDATE orders
+     SET assigned_rider_id = $2,
+         updated_at = now()
+     WHERE id = $1
+       AND status = 'READY'
+       AND assigned_rider_id IS NULL
+     RETURNING id, customer_id, restaurant_id, assigned_rider_id, status,
+               total_paise, delivery_lat, delivery_lng, created_at, updated_at`,
+    [orderId, riderId],
+  );
+
+  return rows[0] ? mapOrderRow(rows[0]) : null;
+}
+
+export async function findUnassignedReadyOrders(giveUpMinutes, db = pool) {
+  const { rows } = await db.query(
+    `SELECT o.id
+     FROM orders o
+     WHERE o.status = 'READY'
+       AND o.assigned_rider_id IS NULL
+       AND o.updated_at >= now() - make_interval(mins => $1)
+       AND NOT EXISTS (
+         SELECT 1
+         FROM offers f
+         WHERE f.order_id = o.id
+           AND f.status = 'PENDING'
+           AND f.expires_at > now()
+       )`,
+    [giveUpMinutes],
+  );
+
+  return rows.map((row) => row.id);
+}
+
+export async function findFirstActiveOrderWithRestaurantByRider(client, riderId) {
+  const { rows } = await client.query(
+    `SELECT o.id, o.status, o.delivery_lat, o.delivery_lng,
+            r.lat AS restaurant_lat, r.lng AS restaurant_lng
+     FROM orders o
+     JOIN restaurants r ON r.user_id = o.restaurant_id
+     WHERE o.assigned_rider_id = $1
+       AND o.status IN ('READY', 'PICKED_UP')
+     ORDER BY o.created_at ASC
+     LIMIT 1`,
+    [riderId],
+  );
+
+  return rows[0] ?? null;
+}

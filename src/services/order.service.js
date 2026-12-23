@@ -5,6 +5,7 @@ import {
   claimIdempotencyKey,
   findIdempotencyKey,
 } from '../models/idempotency.model.js';
+import { cancelPendingOffersForOrder } from '../models/offer.model.js';
 import {
   findCustomerDefaults,
   findOrderById,
@@ -195,6 +196,10 @@ export async function applyOrderTransition(
   assertTransition(order.status, toStatus, actorRole);
 
   const updatedOrder = await updateOrderStatus(client, orderId, toStatus);
+
+  if (toStatus === ORDER_STATES.CANCELLED) {
+    await cancelPendingOffersForOrder(client, orderId);
+  }
 
   await insertOrderEvent(client, {
     orderId,
