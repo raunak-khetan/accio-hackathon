@@ -191,3 +191,12 @@ If Gemini is unconfigured, times out, returns an error/rate limit, answers witho
 ### Running the Support Evaluation
 1. Start the server with `ENABLE_EVAL=true` and your `LLM_API_KEY` / `LLM_MODEL` in `.env`.
 2. Run `npm run support:eval`.
+
+## Deployment (Render / Docker)
+
+- **`Dockerfile` & `.dockerignore`**: Builds a production `node:20-alpine` image (`npm ci --omit=dev`) and runs `npm run migrate && npm start` on boot.
+- **`render.yaml`**: Render Blueprint provisioning Postgres (`tomato-db`), Redis (`tomato-redis`), and the `tomato-backend` Docker web service with `/health` check.
+- **Deploy steps on Render:**
+  1. Push the repository to GitHub/GitLab.
+  2. In Render, choose **New + → Blueprint** and select the repo (`tomato-backend/render.yaml`).
+  3. Fill in the prompted env vars (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `LLM_API_KEY`, `LLM_MODEL`), and set `ENABLE_EVAL=true` if evaluators will run against the live URL.
