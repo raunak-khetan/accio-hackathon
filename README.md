@@ -194,9 +194,32 @@ If Gemini is unconfigured, times out, returns an error/rate limit, answers witho
 
 ## Deployment (Render / Docker)
 
-- **`Dockerfile` & `.dockerignore`**: Builds a production `node:20-alpine` image (`npm ci --omit=dev`) and runs `npm run migrate && npm start` on boot.
+- **`Dockerfile` & `.dockerignore`**: Builds a production `node:20-alpine` image (`npm ci --omit=dev`) and runs `npm run migrate && npm start` on startup.
 - **`render.yaml`**: Render Blueprint provisioning Postgres (`tomato-db`), Redis (`tomato-redis`), and the `tomato-backend` Docker web service with `/health` check.
-- **Deploy steps on Render:**
+- **Deploy steps on Railway / Render:**
   1. Push the repository to GitHub/GitLab.
-  2. In Render, choose **New + → Blueprint** and select the repo (`tomato-backend/render.yaml`).
-  3. Fill in the prompted env vars (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `LLM_API_KEY`, `LLM_MODEL`), and set `ENABLE_EVAL=true` if evaluators will run against the live URL.
+  2. Create a Docker web service pointing to the repo, attach Postgres (e.g. Neon) and Redis, and set the env vars from `.env.example`.
+
+## Test Logins & Actors
+
+- **Admin login:** Bootstrapped on startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` (`POST /api/auth/login`).
+- **Customer signup/login:** `POST /api/auth/register` creates a `customer` account; `POST /api/auth/login` returns a JWT.
+- **Bulk test actors (when `ENABLE_EVAL=true`):** Call `POST /api/eval/actors` with `{ riders, restaurants, customers, near, rider_capacity }` to generate ready-to-use `id`s and JWT `token`s for all roles.
+
+## Feature Status
+
+| Feature | Status | Notes |
+|---|---|---|
+| Auth, roles & OpenAPI `/docs` | Complete | Customer signup, login, admin bootstrap, Swagger UI |
+| Orders, state machine & idempotency | Complete | `Idempotency-Key` race protection, `SELECT ... FOR UPDATE` |
+| Payment webhook | Complete | HMAC-SHA256 `X-Signature` on `rawBody` + replay deduplication |
+| Rider locations & offline sweeper | Complete | Redis `GEOADD`/`ZADD`/`GEOSEARCH`, 5s offline sweeper |
+| Dispatch worker, offers & batching | Complete | BullMQ queue, 30s TTL, atomic claim, nearness batching |
+| Live SSE tracking & ETA | Complete | `GET /api/orders/:id/track`, Redis pub/sub, `eta_seconds` |
+| Simulator & rate limiting | Complete | `npm run simulate`, Redis fixed-window limiter |
+| AI Support Bot & delay analytics | Complete | Gemini function calling + deterministic fallback, `/api/support/delays` |
+
+## AI Usage Log
+
+- **Development assistance:** Used AI coding assistant (Antigravity) to scaffold modules, write unit/integration tests, and generate documentation (`README.md`, `ARCHITECTURE.md`) under human review and test verification (`89/89` tests passing).
+- **Runtime AI (`POST /api/support/ask`):** Uses `@google/genai` with strict tool calling (`get_order`, `get_order_timeline`, `get_tracking`, `get_delay_analysis`, `list_my_recent_orders`) and a deterministic fallback so no order state is ever hallucinated.

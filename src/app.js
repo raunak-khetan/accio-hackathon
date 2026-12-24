@@ -7,7 +7,6 @@ import { AppError } from './utils/AppError.js';
 
 export const app = express();
 
-app.set('trust proxy', 1);
 app.use(requestId);
 app.use(
   express.json({
